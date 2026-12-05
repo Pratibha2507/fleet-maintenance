@@ -26,15 +26,42 @@ const ALLOWED_TRANSITIONS = {
 const OVERDUE_SQL = `(sr.status = 'due'
   AND sr.due_since < now() - ($1::int * interval '1 day'))`;
 
-// GET /api/service-records  - list records (search and filters come later)
+// Managers may use any record. Technicians may only use records
+// they are assigned to. Returns true if the logged-in user is allowed.
+async function canAccessRecord(req, recordId) {
+  if (req.user.role === 'manager') {
+    return true;
+  }
+  const assigned = await pool.query(
+    'SELECT 1 FROM record_assignments WHERE record_id = $1 AND user_id = $2',
+    [recordId, req.user.id]
+  );
+  return assigned.rows.length > 0;
+}
+
+// GET /api/service-records  - list records
+// Managers see every record; technicians see only their own.
+// (Search, filters and pagination are added in the next step.)
 router.get('/', async (req, res) => {
   try {
+    const params = [OVERDUE_GRACE_DAYS];
+    let where = '';
+
+    if (req.user.role === 'technician') {
+      params.push(req.user.id);
+      where = `WHERE EXISTS (
+        SELECT 1 FROM record_assignments ra
+        WHERE ra.record_id = sr.id AND ra.user_id = $2
+      )`;
+    }
+
     const result = await pool.query(
       `SELECT sr.*, v.registration_no, ${OVERDUE_SQL} AS is_overdue
        FROM service_records sr
        JOIN vehicles v ON v.id = sr.vehicle_id
+       ${where}
        ORDER BY sr.created_at DESC`,
-      [OVERDUE_GRACE_DAYS]
+      params
     );
     res.json({ records: result.rows });
   } catch (err) {
@@ -49,6 +76,11 @@ router.get('/:id', async (req, res) => {
     return res.status(400).json({ error: 'Invalid record id' });
   }
   try {
+    // Technicians may only open records they are assigned to
+    if (!(await canAccessRecord(req, req.params.id))) {
+      return res.status(403).json({ error: 'You are not assigned to this record' });
+    }
+
     const record = await pool.query(
       `SELECT sr.*, v.registration_no, v.make, v.model, ${OVERDUE_SQL} AS is_overdue
        FROM service_records sr
@@ -233,9 +265,9 @@ router.post('/:id/status', requireRole('manager'), async (req, res) => {
   }
 });
 
-// POST /api/service-records/:id/notes  - add a note to the timeline (managers for now;
-// we will let assigned technicians add notes in the assignments step)
-router.post('/:id/notes', requireRole('manager'), async (req, res) => {
+// POST /api/service-records/:id/notes  - add a note to the timeline
+// Managers can add a note to any record; technicians only to their own.
+router.post('/:id/notes', async (req, res) => {
   if (!UUID_RE.test(req.params.id)) {
     return res.status(400).json({ error: 'Invalid record id' });
   }
@@ -245,6 +277,11 @@ router.post('/:id/notes', requireRole('manager'), async (req, res) => {
   }
 
   try {
+    // Technicians may only add notes to records they are assigned to
+    if (!(await canAccessRecord(req, req.params.id))) {
+      return res.status(403).json({ error: 'You are not assigned to this record' });
+    }
+
     const exists = await pool.query('SELECT 1 FROM service_records WHERE id = $1', [req.params.id]);
     if (exists.rows.length === 0) {
       return res.status(404).json({ error: 'Service record not found' });

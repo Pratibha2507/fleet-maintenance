@@ -23,3 +23,21 @@
 - **Chose:** a PostgreSQL trigger on timeline_events that raises an error on any UPDATE or DELETE.
 - **Rejected:** only leaving out the edit and delete routes in the application code.
 - **Why:** the brief says the timeline can't be changed, even by managers. If protection lived only in the app, a future bug or a direct database query could still change history. The trigger protects it at the lowest level, whatever code is running.
+
+## Decision 5: No public sign-up; managers create accounts
+
+- **Chose:** login only. A seed script creates the first manager, and only managers can create other accounts.
+- **Rejected:** an open registration page where anyone picks their own role.
+- **Why:** with open registration, anyone could register as a manager and get full access. Roles are checked on the server using the token, so hiding buttons in the frontend is not what keeps the app safe.
+
+## Decision 6: Lifecycle as one transition map on the server
+
+- **Chose:** a single ALLOWED_TRANSITIONS object in the server code. Any status move not listed is rejected with an explanation.
+- **Rejected:** checking transitions separately in each route, or in the frontend.
+- **Why:** with one map there is one place to read and change the rules, and the rules apply no matter which client calls the API. The record row is locked during a change, so two people cannot move it at once.
+
+## Decision 7: One open service record per vehicle, enforced by a partial unique index
+
+- **Chose:** a unique index on vehicle_id that only covers records whose status is not completed.
+- **Rejected:** checking "does an open record exist?" in the application before inserting.
+- **Why:** a check-then-insert can fail when two requests arrive together. The index makes duplicates impossible, and the app only translates the database error into a clear message.
