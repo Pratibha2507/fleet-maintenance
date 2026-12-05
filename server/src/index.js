@@ -3,6 +3,7 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const pool = require('./db');
 
 const app = express();
 
@@ -12,9 +13,20 @@ app.use(cors());
 // Let the server read JSON sent in request bodies
 app.use(express.json());
 
-// A simple route to check that the server is running
+// Checks that the server is running
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
+});
+
+// Checks that the server can reach the database
+app.get('/health/db', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT NOW() AS db_time');
+    res.json({ status: 'ok', db_time: result.rows[0].db_time });
+  } catch (err) {
+    console.error('Database check failed:', err.message);
+    res.status(500).json({ status: 'error', message: 'Database connection failed' });
+  }
 });
 
 // Use the port from .env, or 4000 if none is set
