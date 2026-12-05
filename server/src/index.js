@@ -13,6 +13,7 @@ app.use(cors());
 // Let the server read JSON sent in request bodies
 app.use(express.json());
 
+app.use('/api/service-records', require('./routes/serviceRecords'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/vehicles', require('./routes/vehicles'));
 

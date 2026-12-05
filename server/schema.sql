@@ -101,3 +101,8 @@ CREATE INDEX IF NOT EXISTS idx_service_records_status  ON service_records (statu
 CREATE INDEX IF NOT EXISTS idx_readings_vehicle_time   ON odometer_readings (vehicle_id, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_timeline_record_time    ON timeline_events (record_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_assignments_user        ON record_assignments (user_id);
+
+-- A vehicle can have only one open (not completed) service record at a time.
+-- The database enforces this, so two requests at once cannot create duplicates.
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_record_per_vehicle
+  ON service_records (vehicle_id) WHERE status <> 'completed';
