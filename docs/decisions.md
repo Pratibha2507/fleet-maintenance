@@ -41,3 +41,9 @@
 - **Chose:** a unique index on vehicle_id that only covers records whose status is not completed.
 - **Rejected:** checking "does an open record exist?" in the application before inserting.
 - **Why:** a check-then-insert can fail when two requests arrive together. The index makes duplicates impossible, and the app only translates the database error into a clear message.
+
+## Decision 8: Technicians only see records they are assigned to
+
+- **Chose:** the server checks the assignment table on every record read and note, and a separate /mine endpoint returns a technician's own records.
+- **Rejected:** hiding other records only in the frontend.
+- **Why:** anything the frontend hides can still be requested directly by someone with a valid token. Checking on the server makes the limit real. Assigning and unassigning also write timeline events, so changes to who is on a job are permanent history.
