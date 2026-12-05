@@ -17,3 +17,9 @@
 - **Chose:** when a vehicle becomes due, a new service record is created, and an alert dismissal is attached to that record.
 - **Rejected:** a single record per vehicle that gets reset, with a "dismissed" flag on the vehicle.
 - **Why:** with a flag on the vehicle, I would need extra logic to decide when the alert should come back. With one record per cycle, the dismissal belongs to that record only. When the next cycle starts, it is a new record with no dismissal, so the alert returns naturally.
+
+## Decision 4: Append-only timeline enforced by a database trigger
+
+- **Chose:** a PostgreSQL trigger on timeline_events that raises an error on any UPDATE or DELETE.
+- **Rejected:** only leaving out the edit and delete routes in the application code.
+- **Why:** the brief says the timeline can't be changed, even by managers. If protection lived only in the app, a future bug or a direct database query could still change history. The trigger protects it at the lowest level, whatever code is running.
