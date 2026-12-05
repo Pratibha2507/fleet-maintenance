@@ -12,6 +12,7 @@ app.use(cors());
 
 // Let the server read JSON sent in request bodies
 app.use(express.json());
+app.use('/api/auth', require('./routes/auth'));
 
 // Checks that the server is running
 app.get('/health', (req, res) => {
