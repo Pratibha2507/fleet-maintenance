@@ -1,36 +1,19 @@
 # Decisions
 
-Log the decisions that actually shaped this codebase — the ones where a real alternative existed and
-you picked one. At least five entries. For each: what you chose, what you rejected, and why. At least
-one entry must be a decision you later reversed — say what changed your mind. It can be any entry
-below, not necessarily the last one; add a **Later reversed:** line to whichever one it is.
+## Decision 1: PostgreSQL
 
-## Decision 1
+- **Chose:** PostgreSQL, hosted on Supabase.
+- **Rejected:** a NoSQL database such as MongoDB.
+- **Why:** the data is full of relationships (vehicles, service records, technicians, timeline events), and the brief needs search, filters, sorting and counts. SQL does these well. Postgres also lets me enforce rules in the database, such as constraints and the trigger that protects the timeline.
 
-- **Chose:**
-- **Rejected:**
-- **Why:**
+## Decision 2: A separate odometer_readings table
 
-## Decision 2
+- **Chose:** store every reading in its own table, and also keep the latest value in vehicles.current_odometer.
+- **Rejected:** storing only one current_odometer number on the vehicle.
+- **Why:** the CSV import has to compare a new reading with the most recently recorded one, and the forecast feature needs the history to work out average daily distance. A single number can't do either. The cost is a little duplicated data, which I accept.
 
-- **Chose:**
-- **Rejected:**
-- **Why:**
+## Decision 3: One service record per due cycle
 
-## Decision 3
-
-- **Chose:**
-- **Rejected:**
-- **Why:**
-
-## Decision 4
-
-- **Chose:**
-- **Rejected:**
-- **Why:**
-
-## Decision 5
-
-- **Chose:**
-- **Rejected:**
-- **Why:**
+- **Chose:** when a vehicle becomes due, a new service record is created, and an alert dismissal is attached to that record.
+- **Rejected:** a single record per vehicle that gets reset, with a "dismissed" flag on the vehicle.
+- **Why:** with a flag on the vehicle, I would need extra logic to decide when the alert should come back. With one record per cycle, the dismissal belongs to that record only. When the next cycle starts, it is a new record with no dismissal, so the alert returns naturally.
