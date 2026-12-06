@@ -58,3 +58,8 @@
 - **Chose:** only managers can book (booking also assigns a technician). Assigned technicians can start and complete their own records. Everyone else is rejected by the server.
 - **Rejected:** making every status change manager-only, which would stop technicians from updating the work they are doing.
 - **Why:** the brief says technicians update their own records but can't reassign them. Booking is the step that puts people on a job, so it stays with managers. I first built every status change as manager-only and changed it after re-reading the brief.
+## Decision 11: Due records are opened by the server, not by hand
+
+- **Chose:** one idempotent SQL statement that opens a due record for every vehicle past its date or mileage interval. It runs at start-up, every 10 minutes, and whenever the alerts or dashboard are read. The one-open-record index makes duplicates impossible. The grace period lives in a single config file.
+- **Rejected:** a separate scheduler service, or relying on managers to notice and create records.
+- **Why:** a free-tier host may restart or sleep, so a scheduler that must keep running is fragile. This check is safe to run at any time and in any quantity, so the numbers are right whenever someone looks. The cost is that reading the dashboard can write a record; I accepted that because the write is idempotent.
