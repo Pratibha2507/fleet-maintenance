@@ -23,6 +23,8 @@ app.use('/api/service-records', require('./routes/assignments'));
 app.use('/api/service-records', require('./routes/serviceRecords'));
 app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/dashboard', require('./routes/dashboard'));
+app.use('/api/odometer', require('./routes/odometer'));
+app.use('/api/exports', require('./routes/exports'));
 
 // Checks that the server is running
 app.get('/health', (req, res) => {
