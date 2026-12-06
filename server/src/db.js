@@ -3,7 +3,12 @@
 // which is faster than opening a new one for every request.
 require('dotenv').config();
 
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Return DATE columns (like last_service_date) as plain text such as
+// "2026-12-20" instead of JavaScript Date objects. Dates then look the same
+// whatever time zone the server or the browser is in.
+types.setTypeParser(1082, (value) => value);
 
 // Fail early with a clear message if the .env file is missing or empty
 if (!process.env.DATABASE_URL) {
