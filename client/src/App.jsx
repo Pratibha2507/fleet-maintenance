@@ -5,6 +5,8 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Vehicles from './pages/Vehicles';
 import VehicleDetail from './pages/VehicleDetail';
+import Records from './pages/Records';
+import RecordDetail from './pages/RecordDetail';
 
 // Only logged-in people may see the pages inside
 function RequireAuth({ children }) {
@@ -45,8 +47,8 @@ export default function App() {
             <Route index element={<Home />} />
             <Route path="vehicles" element={<RequireManager><Vehicles /></RequireManager>} />
             <Route path="vehicles/:id" element={<RequireManager><VehicleDetail /></RequireManager>} />
-            <Route path="records" element={<ComingSoon title="Service records" />} />
-            <Route path="records/:id" element={<ComingSoon title="Service record" />} />
+            <Route path="records" element={<Records />} />
+            <Route path="records/:id" element={<RecordDetail />} />
             <Route path="alerts" element={<RequireManager><ComingSoon title="Alerts" /></RequireManager>} />
             <Route path="odometer" element={<RequireManager><ComingSoon title="Odometer and CSV" /></RequireManager>} />
           </Route>

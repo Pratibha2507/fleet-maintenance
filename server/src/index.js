@@ -18,6 +18,7 @@ app.use(express.json());
 // The assignments router must come before service-records, so that
 // /service-records/mine is not mistaken for a record id.
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
 app.use('/api/vehicles', require('./routes/vehicles'));
 app.use('/api/service-records', require('./routes/assignments'));
 app.use('/api/service-records', require('./routes/serviceRecords'));
