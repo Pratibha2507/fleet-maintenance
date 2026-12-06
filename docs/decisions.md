@@ -63,3 +63,8 @@
 - **Chose:** one idempotent SQL statement that opens a due record for every vehicle past its date or mileage interval. It runs at start-up, every 10 minutes, and whenever the alerts or dashboard are read. The one-open-record index makes duplicates impossible. The grace period lives in a single config file.
 - **Rejected:** a separate scheduler service, or relying on managers to notice and create records.
 - **Why:** a free-tier host may restart or sleep, so a scheduler that must keep running is fragile. This check is safe to run at any time and in any quantity, so the numbers are right whenever someone looks. The cost is that reading the dashboard can write a record; I accepted that because the write is idempotent.
+## Decision 12: CSV import reports each row and applies the valid ones
+
+- **Chose:** the server loads and locks every vehicle named in the file, checks each row in memory against that vehicle's most recent recorded reading (including earlier rows of the same file), then saves all valid rows in one transaction and returns a per-row report with a reason for each rejection.
+- **Rejected:** rejecting the whole file when any row is bad, and saving rows one at a time.
+- **Why:** the brief asks for valid rows to be applied even when others fail, so partial success is the rule. Checking in memory means a few queries per file instead of several per row, which matters when the database is far away. Locking the vehicles stops two uploads from overwriting each other.
