@@ -23,6 +23,7 @@ const ALLOWED_TRANSITIONS = {
 };
 
 // Reusable SQL piece: is this record overdue?
+// Used by the single-record route, where the grace period is passed as $1.
 const OVERDUE_SQL = `(sr.status = 'due'
   AND sr.due_since < now() - ($1::int * interval '1 day'))`;
 
@@ -39,31 +40,132 @@ async function canAccessRecord(req, recordId) {
   return assigned.rows.length > 0;
 }
 
-// GET /api/service-records  - list records
-// Managers see every record; technicians see only their own.
-// (Search, filters and pagination are added in the next step.)
+// GET /api/service-records  - list records with search, filters, sorting and pagination.
+// All query options are optional:
+//   q=brake             text search in registration, make, model and description
+//   status=due          due, booked, in_service or completed
+//   vehicle_id=<id>     only this vehicle
+//   technician_id=<id>  only records this technician is on (managers only)
+//   overdue=true        only overdue records
+//   sort=updated_at     created_at, updated_at, status, scheduled_date or registration_no
+//   order=desc          asc or desc
+//   page=1&limit=10     pagination (limit is at most 100)
+// Managers see every record; technicians only ever see their own.
 router.get('/', async (req, res) => {
+  const { q, status, vehicle_id: vehicleId, technician_id: technicianId, overdue } = req.query;
+
+  // Only these columns may be sorted on. The values go straight into the SQL,
+  // so they come from this fixed list and never from the request.
+  const SORT_COLUMNS = {
+    created_at: 'sr.created_at',
+    updated_at: 'sr.updated_at',
+    status: 'sr.status',
+    scheduled_date: 'sr.scheduled_date',
+    registration_no: 'v.registration_no',
+  };
+  const sortKey = req.query.sort || 'created_at';
+  const order = (req.query.order || 'desc').toLowerCase();
+  const page = parseInt(req.query.page, 10) || 1;
+  const limit = parseInt(req.query.limit, 10) || 10;
+
+  // Reject bad input with a clear message
+  if (!SORT_COLUMNS[sortKey]) {
+    return res.status(400).json({
+      error: 'sort must be created_at, updated_at, status, scheduled_date or registration_no',
+    });
+  }
+  if (order !== 'asc' && order !== 'desc') {
+    return res.status(400).json({ error: "order must be 'asc' or 'desc'" });
+  }
+  if (page < 1 || limit < 1 || limit > 100) {
+    return res.status(400).json({ error: 'page must be 1 or more and limit between 1 and 100' });
+  }
+  if (status && !Object.keys(ALLOWED_TRANSITIONS).includes(status)) {
+    return res.status(400).json({ error: 'status must be due, booked, in_service or completed' });
+  }
+  if (vehicleId && !UUID_RE.test(vehicleId)) {
+    return res.status(400).json({ error: 'Invalid vehicle_id' });
+  }
+  if (technicianId && !UUID_RE.test(technicianId)) {
+    return res.status(400).json({ error: 'Invalid technician_id' });
+  }
+  if (q && q.length > 100) {
+    return res.status(400).json({ error: 'Search text must be 100 characters or fewer' });
+  }
+
+  // Build the WHERE clause one condition at a time.
+  // Values are passed as parameters ($1, $2, ...) and never pasted into the SQL.
+  const conditions = [];
+  const params = [];
+  const add = (value) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+
+  // The grace period is a constant from this file, so it is safe to put in the SQL
+  const overdueExpr = `(sr.status = 'due'
+    AND sr.due_since < now() - interval '${OVERDUE_GRACE_DAYS} days')`;
+
+  // Technicians are always limited to their own records, whatever they ask for.
+  // Managers may optionally filter by one technician.
+  const onlyTechnician = req.user.role === 'technician' ? req.user.id : technicianId;
+  if (onlyTechnician) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM record_assignments ra
+               WHERE ra.record_id = sr.id AND ra.user_id = ${add(onlyTechnician)})`
+    );
+  }
+  if (q && q.trim()) {
+    // Escape % and _ so they are searched for literally, not used as wildcards
+    const escaped = q.trim().replace(/[\\%_]/g, '\\$&');
+    const p = add(`%${escaped}%`);
+    conditions.push(
+      `(v.registration_no ILIKE ${p} OR v.make ILIKE ${p}
+        OR v.model ILIKE ${p} OR sr.description ILIKE ${p})`
+    );
+  }
+  if (status) conditions.push(`sr.status = ${add(status)}`);
+  if (vehicleId) conditions.push(`sr.vehicle_id = ${add(vehicleId)}`);
+  if (overdue === 'true') conditions.push(overdueExpr);
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
   try {
-    const params = [OVERDUE_GRACE_DAYS];
-    let where = '';
+    // 1. How many records match in total? (needed for page numbers)
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS total
+       FROM service_records sr
+       JOIN vehicles v ON v.id = sr.vehicle_id
+       ${where}`,
+      params
+    );
+    const total = countResult.rows[0].total;
 
-    if (req.user.role === 'technician') {
-      params.push(req.user.id);
-      where = `WHERE EXISTS (
-        SELECT 1 FROM record_assignments ra
-        WHERE ra.record_id = sr.id AND ra.user_id = $2
-      )`;
-    }
-
+    // 2. Fetch just the requested page.
+    // sr.id is a tie-breaker so pages never repeat or skip rows.
+    const offset = (page - 1) * limit;
     const result = await pool.query(
-      `SELECT sr.*, v.registration_no, ${OVERDUE_SQL} AS is_overdue
+      `SELECT sr.*, v.registration_no, v.make, v.model,
+              ${overdueExpr} AS is_overdue,
+              (SELECT COALESCE(json_agg(u.name ORDER BY u.name), '[]'::json)
+               FROM record_assignments ra
+               JOIN users u ON u.id = ra.user_id
+               WHERE ra.record_id = sr.id) AS technicians
        FROM service_records sr
        JOIN vehicles v ON v.id = sr.vehicle_id
        ${where}
-       ORDER BY sr.created_at DESC`,
+       ORDER BY ${SORT_COLUMNS[sortKey]} ${order} NULLS LAST, sr.id
+       LIMIT ${add(limit)} OFFSET ${add(offset)}`,
       params
     );
-    res.json({ records: result.rows });
+
+    res.json({
+      records: result.rows,
+      total,
+      page,
+      limit,
+      total_pages: Math.ceil(total / limit),
+    });
   } catch (err) {
     console.error('List records failed:', err.message);
     res.status(500).json({ error: 'Something went wrong' });
@@ -179,15 +281,51 @@ router.post('/', requireRole('manager'), async (req, res) => {
   }
 });
 
+// PATCH /api/service-records/:id  - update the description of the work.
+// Allowed for managers and for technicians assigned to the record.
+// (Who is assigned can only be changed through the assignments routes.)
+router.patch('/:id', async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid record id' });
+  }
+  const { description } = req.body;
+  if (typeof description !== 'string' || description.trim().length === 0 || description.length > 2000) {
+    return res.status(400).json({ error: 'description is required and must be 2000 characters or fewer' });
+  }
+
+  try {
+    if (!(await canAccessRecord(req, req.params.id))) {
+      return res.status(403).json({ error: 'You are not assigned to this record' });
+    }
+
+    const result = await pool.query(
+      `UPDATE service_records
+       SET description = $1, updated_at = now()
+       WHERE id = $2
+       RETURNING *`,
+      [description.trim(), req.params.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Service record not found' });
+    }
+    res.json({ record: result.rows[0] });
+  } catch (err) {
+    console.error('Update description failed:', err.message);
+    res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
 // POST /api/service-records/:id/status  - move a record to its next status
-// Body: { "status": "booked", "scheduled_date": "2026-12-20" }
-// scheduled_date is required when moving to 'booked'.
-router.post('/:id/status', requireRole('manager'), async (req, res) => {
+// Body: { "status": "booked", "scheduled_date": "2026-12-20", "technician_id": "<id>" }
+//   - booking needs scheduled_date, and at least one assigned technician
+//     (technician_id assigns one as part of the booking)
+//   - only managers may book; assigned technicians may start and complete work
+router.post('/:id/status', async (req, res) => {
   if (!UUID_RE.test(req.params.id)) {
     return res.status(400).json({ error: 'Invalid record id' });
   }
 
-  const { status: next, scheduled_date: scheduledDate } = req.body;
+  const { status: next, scheduled_date: scheduledDate, technician_id: technicianId } = req.body;
 
   if (!Object.keys(ALLOWED_TRANSITIONS).includes(next)) {
     return res.status(400).json({ error: 'status must be due, booked, in_service or completed' });
@@ -195,9 +333,23 @@ router.post('/:id/status', requireRole('manager'), async (req, res) => {
   if (next === 'booked' && (typeof scheduledDate !== 'string' || !DATE_RE.test(scheduledDate))) {
     return res.status(400).json({ error: 'scheduled_date (like 2026-12-20) is required to book a service' });
   }
+  if (technicianId !== undefined && (typeof technicianId !== 'string' || !UUID_RE.test(technicianId))) {
+    return res.status(400).json({ error: 'technician_id must be a valid id' });
+  }
 
-  const client = await pool.connect();
+  let client;
   try {
+    // Who may make this move?
+    if (req.user.role !== 'manager') {
+      if (next !== 'in_service' && next !== 'completed') {
+        return res.status(403).json({ error: 'Only a fleet manager can book a service' });
+      }
+      if (!(await canAccessRecord(req, req.params.id))) {
+        return res.status(403).json({ error: 'You are not assigned to this record' });
+      }
+    }
+
+    client = await pool.connect();
     await client.query('BEGIN');
 
     // FOR UPDATE locks this row until we finish, so two people cannot
@@ -225,6 +377,50 @@ router.post('/:id/status', requireRole('manager'), async (req, res) => {
       });
     }
 
+    // Booking assigns a technician: add the one in the request (if any),
+    // then make sure at least one technician is on the record
+    if (next === 'booked') {
+      if (technicianId) {
+        const tech = await client.query('SELECT id, name, role FROM users WHERE id = $1', [technicianId]);
+        if (tech.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Technician not found' });
+        }
+        if (tech.rows[0].role !== 'technician') {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'Only technicians can be assigned to a record' });
+        }
+
+        const added = await client.query(
+          `INSERT INTO record_assignments (record_id, user_id, assigned_by)
+           VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING
+           RETURNING user_id`,
+          [req.params.id, technicianId, req.user.id]
+        );
+        if (added.rows.length > 0) {
+          // clock_timestamp() (unlike now()) differs between statements in one
+          // transaction, so this event sorts before the status change below
+          await client.query(
+            `INSERT INTO timeline_events (record_id, event_type, new_value, actor_id, created_at)
+             VALUES ($1, 'assigned', $2, $3, clock_timestamp())`,
+            [req.params.id, tech.rows[0].name, req.user.id]
+          );
+        }
+      }
+
+      const assigned = await client.query(
+        'SELECT COUNT(*)::int AS n FROM record_assignments WHERE record_id = $1',
+        [req.params.id]
+      );
+      if (assigned.rows[0].n === 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Assign at least one technician before booking. Send technician_id, or assign someone first.',
+        });
+      }
+    }
+
     const updated = await client.query(
       `UPDATE service_records
        SET status = $1,
@@ -249,19 +445,23 @@ router.post('/:id/status', requireRole('manager'), async (req, res) => {
 
     // Permanent history: who changed what, from which value to which
     await client.query(
-      `INSERT INTO timeline_events (record_id, event_type, old_value, new_value, actor_id)
-       VALUES ($1, 'status_change', $2, $3, $4)`,
+      `INSERT INTO timeline_events (record_id, event_type, old_value, new_value, actor_id, created_at)
+       VALUES ($1, 'status_change', $2, $3, $4, clock_timestamp())`,
       [req.params.id, current.status, next, req.user.id]
     );
 
     await client.query('COMMIT');
     res.json({ record: updated.rows[0] });
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) await client.query('ROLLBACK');
+    // 22007 / 22008 = the database could not read scheduled_date as a real date
+    if (err.code === '22007' || err.code === '22008') {
+      return res.status(400).json({ error: 'scheduled_date is not a valid date' });
+    }
     console.error('Status change failed:', err.message);
     res.status(500).json({ error: 'Something went wrong' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
