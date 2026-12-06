@@ -47,3 +47,14 @@
 - **Chose:** the server checks the assignment table on every record read and note, and a separate /mine endpoint returns a technician's own records.
 - **Rejected:** hiding other records only in the frontend.
 - **Why:** anything the frontend hides can still be requested directly by someone with a valid token. Checking on the server makes the limit real. Assigning and unassigning also write timeline events, so changes to who is on a job are permanent history.
+## Decision 9: Search, filter, sort and paginate in one SQL query
+
+- **Chose:** the server builds one parameterised SQL query from the request options, with a separate COUNT query for the total. Sort columns come from a fixed allow-list.
+- **Rejected:** fetching all records and filtering in the browser, or pasting request values into the SQL text.
+- **Why:** fetching everything gets slower as the data grows, and the browser would not know the true total. Parameters protect against SQL injection, and the allow-list does the same for sorting, because column names cannot be passed as parameters. Technicians are limited to their own records inside the same query, so the filter and the permission can't disagree.
+
+## Decision 10: Who may make which status move
+
+- **Chose:** only managers can book (booking also assigns a technician). Assigned technicians can start and complete their own records. Everyone else is rejected by the server.
+- **Rejected:** making every status change manager-only, which would stop technicians from updating the work they are doing.
+- **Why:** the brief says technicians update their own records but can't reassign them. Booking is the step that puts people on a job, so it stays with managers. I first built every status change as manager-only and changed it after re-reading the brief.
