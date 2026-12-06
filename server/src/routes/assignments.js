@@ -7,7 +7,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const OVERDUE_GRACE_DAYS = 7;
+const { OVERDUE_GRACE_DAYS } = require('../config');
 
 // GET /api/service-records/mine  - the logged-in user's own records, in one list
 router.get('/mine', async (req, res) => {

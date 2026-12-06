@@ -11,7 +11,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A record still in 'due' for longer than this many days counts as overdue
-const OVERDUE_GRACE_DAYS = 7;
+const { OVERDUE_GRACE_DAYS } = require('../config');
 
 // The lifecycle: each status lists the only statuses it may move to.
 // Any move not listed here is rejected in ONE place.
