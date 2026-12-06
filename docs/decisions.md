@@ -68,3 +68,8 @@
 - **Chose:** the server loads and locks every vehicle named in the file, checks each row in memory against that vehicle's most recent recorded reading (including earlier rows of the same file), then saves all valid rows in one transaction and returns a per-row report with a reason for each rejection.
 - **Rejected:** rejecting the whole file when any row is bad, and saving rows one at a time.
 - **Why:** the brief asks for valid rows to be applied even when others fail, so partial success is the rule. Checking in memory means a few queries per file instead of several per row, which matters when the database is far away. Locking the vehicles stops two uploads from overwriting each other.
+## Decision 13: React with Vite and Tailwind; the token lives in localStorage
+
+- **Chose:** a React single-page app. Login returns a token that the app keeps in localStorage and sends with each request. In development, Vite passes /api calls on to the Express server.
+- **Rejected:** server-rendered pages, and keeping the token in an httpOnly cookie.
+- **Why:** a separate frontend and API let me deploy them on free hosts independently. A cookie would be safer against script injection, but it needs CORS credentials, same-site settings and CSRF protection across two different domains, which is a lot of extra risk to take on in a few days. Every permission is checked on the server, so the app hides buttons for convenience only.
