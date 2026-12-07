@@ -7,6 +7,8 @@ import Vehicles from './pages/Vehicles';
 import VehicleDetail from './pages/VehicleDetail';
 import Records from './pages/Records';
 import RecordDetail from './pages/RecordDetail';
+import Alerts from './pages/Alerts';
+import Odometer from './pages/Odometer';
 
 // Only logged-in people may see the pages inside
 function RequireAuth({ children }) {
@@ -27,16 +29,6 @@ function Home() {
   return user.role === 'manager' ? <Dashboard /> : <Navigate to="/records" replace />;
 }
 
-// Stand-in for pages we build in the next steps
-function ComingSoon({ title }) {
-  return (
-    <div className="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-slate-200">
-      <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-      <p className="mt-2 text-slate-500">This page is built in the next step.</p>
-    </div>
-  );
-}
-
 export default function App() {
   return (
     <BrowserRouter>
@@ -49,8 +41,8 @@ export default function App() {
             <Route path="vehicles/:id" element={<RequireManager><VehicleDetail /></RequireManager>} />
             <Route path="records" element={<Records />} />
             <Route path="records/:id" element={<RecordDetail />} />
-            <Route path="alerts" element={<RequireManager><ComingSoon title="Alerts" /></RequireManager>} />
-            <Route path="odometer" element={<RequireManager><ComingSoon title="Odometer and CSV" /></RequireManager>} />
+            <Route path="alerts" element={<RequireManager><Alerts /></RequireManager>} />
+            <Route path="odometer" element={<RequireManager><Odometer /></RequireManager>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
